@@ -1,0 +1,9 @@
+Package: com.carplaysplit.probe
+Name: CarPlayProbe (iOS 26 Runtime Inspector)
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: Read-only ObjC runtime inspector for SpringBoard and CarPlayApp on iOS 26.0.1 (Dopamine rootless). Writes report to /var/jb/tmp/carplaysplit_probe_<process>.txt.
+Maintainer: CarPlaySplit
+Author: CarPlaySplit
+Section: Development
+Depends: firmware (>= 15.0), mobilesubstrate

@@ -1,0 +1,9 @@
+Package: com.carplaysplit.tweak
+Name: CarPlaySplit
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: Split-screen multitasking tweak for Apple CarPlay on iOS 26.0.1 (Dopamine 3.0 rootless, arm64e). Supports Dual Phone App split and Hybrid Native CarPlay + Phone App split.
+Maintainer: CarPlaySplit
+Author: CarPlaySplit
+Section: Tweaks
+Depends: firmware (>= 15.0), mobilesubstrate

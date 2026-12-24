@@ -1,0 +1,58 @@
+name: Build Rootless Tweaks (arm64e)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build CarPlaySplit & CarPlayProbe (.deb rootless arm64e)
+    runs-on: macos-latest
+
+    env:
+      THEOS: ${{ runner.temp }}/theos
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Theos dependencies (ldid, xz)
+        run: |
+          brew install ldid xz
+
+      - name: Install Theos & patched iOS 16.5 SDK
+        run: |
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          mkdir -p "$THEOS/sdks"
+          curl -fSL "https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz" \
+            -o "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz"
+          tar -xf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks/"
+          ls -la "$THEOS/sdks/"
+
+      - name: Build CarPlayProbe (iOS 26.0.1 Runtime Inspector)
+        working-directory: tools/probe_tweak
+        run: |
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          ls -la packages/
+
+      - name: Build CarPlaySplit (Split-Screen Tweak Scaffold)
+        run: |
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          ls -la packages/
+
+      - name: Collect built .deb packages
+        run: |
+          mkdir -p dist
+          cp packages/*.deb dist/
+          cp tools/probe_tweak/packages/*.deb dist/
+          ls -lh dist/
+
+      - name: Upload rootless .deb artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: carplaysplit-rootless-arm64e-debs
+          path: dist/*.deb
+          if-no-files-found: error
