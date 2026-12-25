@@ -10,39 +10,61 @@ on:
 jobs:
   build:
     name: Build CarPlaySplit & CarPlayProbe (.deb rootless arm64e)
-    runs-on: macos-15-intel
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Theos dependencies (ldid, xz)
-        run: |
-          brew install ldid xz
-
-      - name: Install Theos & patched iOS 16.5 SDK
+      - name: Install Theos Linux toolchain, SDK & allemande (arm64e new ABI)
         run: |
           THEOS_DIR="${RUNNER_TEMP}/theos"
           echo "THEOS=${THEOS_DIR}" >> "$GITHUB_ENV"
-          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS_DIR"
-          mkdir -p "$THEOS_DIR/sdks"
-          curl -fSL "https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz" \
-            -o "${RUNNER_TEMP}/iPhoneOS16.5.sdk.tar.xz"
-          tar -xf "${RUNNER_TEMP}/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS_DIR/sdks/"
-          ls -la "$THEOS_DIR/sdks/"
+          export THEOS="${THEOS_DIR}"
+          export CI=true
+
+          # 1. Install official Theos + Linux iOS clang/ld64 toolchain + patched SDK
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+
+          # 2. Build allemande (converts Linux-built arm64e Mach-O to new iOS 14+ arm64e ABI for Dopamine)
+          git clone --depth 1 https://github.com/p0358/allemande.git "${RUNNER_TEMP}/allemande-src"
+          g++ -std=c++20 -O2 -o "${RUNNER_TEMP}/allemande" "${RUNNER_TEMP}/allemande-src/main.cpp"
+
+          # 3. Hook allemande into Theos rules.mk right after lipo (before ldid signing)
+          python3 - <<'PY'
+          import os
+          rules_path = os.path.join(os.environ["THEOS"], "makefiles/instance/rules.mk")
+          allemande_bin = os.path.join(os.environ["RUNNER_TEMP"], "allemande")
+          with open(rules_path, "r", encoding="utf-8") as f:
+              content = f.read()
+          marker = '-create -output "$$@"$(ECHO_END)'
+          assert marker in content, "Could not find lipo marker in Theos rules.mk"
+          hook = (
+              marker
+              + "\nifeq ($(THEOS_PACKAGE_SCHEME),rootless)\n"
+              + "ifneq ($(filter arm64e,$(TARGET_ARCHS)),)\n"
+              + f"\t{allemande_bin} \"$$@\"\n"
+              + "endif\n"
+              + "endif"
+          )
+          content = content.replace(marker, hook, 1)
+          with open(rules_path, "w", encoding="utf-8") as f:
+              f.write(content)
+          print("Successfully patched Theos rules.mk with allemande arm64e new-ABI hook.")
+          PY
 
       - name: Build CarPlayProbe (iOS 26.0.1 Runtime Inspector)
         working-directory: tools/probe_tweak
         run: |
           make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
-          ls -la packages/
+          ls -lh packages/
 
       - name: Build CarPlaySplit (Split-Screen Tweak Scaffold)
         run: |
           make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
-          ls -la packages/
+          ls -lh packages/
 
-      - name: Collect built .deb packages
+      - name: Verify Mach-O arm64e ABI & collect .deb packages
         run: |
           mkdir -p dist
           cp packages/*.deb dist/
