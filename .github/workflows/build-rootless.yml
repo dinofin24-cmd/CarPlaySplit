@@ -10,7 +10,7 @@ on:
 jobs:
   build:
     name: Build CarPlaySplit & CarPlayProbe (.deb rootless arm64e)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
@@ -18,19 +18,32 @@ jobs:
 
       - name: Install Theos Linux toolchain, SDK & allemande (arm64e new ABI)
         run: |
+          set -euo pipefail
           THEOS_DIR="${RUNNER_TEMP}/theos"
           echo "THEOS=${THEOS_DIR}" >> "$GITHUB_ENV"
           export THEOS="${THEOS_DIR}"
-          export CI=true
 
-          # 1. Install official Theos + Linux iOS clang/ld64 toolchain + patched SDK
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 xz-utils
 
-          # 2. Build allemande (converts Linux-built arm64e Mach-O to new iOS 14+ arm64e ABI for Dopamine)
+          # 1. Clone Theos
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS_DIR"
+
+          # 2. Download Linux iOS clang/ld64 toolchain
+          mkdir -p "$THEOS_DIR/toolchain"
+          curl -fSL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz" \
+            | tar -xJf - -C "$THEOS_DIR/toolchain/"
+
+          # 3. Download patched iOS 16.5 SDK
+          mkdir -p "$THEOS_DIR/sdks"
+          curl -fSL "https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz" \
+            | tar -xJf - -C "$THEOS_DIR/sdks/"
+
+          # 4. Build allemande (converts Linux-built arm64e Mach-O to new iOS 14+ arm64e ABI for Dopamine)
           git clone --depth 1 https://github.com/p0358/allemande.git "${RUNNER_TEMP}/allemande-src"
           g++ -std=c++20 -O2 -o "${RUNNER_TEMP}/allemande" "${RUNNER_TEMP}/allemande-src/main.cpp"
 
-          # 3. Hook allemande into Theos rules.mk right after lipo (before ldid signing)
+          # 5. Hook allemande into Theos rules.mk right after lipo (before ldid signing)
           python3 - <<'PY'
           import os
           rules_path = os.path.join(os.environ["THEOS"], "makefiles/instance/rules.mk")
@@ -64,7 +77,7 @@ jobs:
           make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
           ls -lh packages/
 
-      - name: Verify Mach-O arm64e ABI & collect .deb packages
+      - name: Collect built .deb packages
         run: |
           mkdir -p dist
           cp packages/*.deb dist/
